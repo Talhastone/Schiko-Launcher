@@ -1,0 +1,68 @@
+name: Billur APK
+
+on:
+  push:
+    branches: [billur-apk]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+env:
+  # Zalith Launcher 2'nin sabitlenmiş sürümü
+  UPSTREAM_REF: 845301186f4de4481417e070a187862f4ebcc598
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          path: billur
+
+      - uses: actions/checkout@v6
+        with:
+          repository: ZalithLauncher/ZalithLauncher2
+          ref: ${{ env.UPSTREAM_REF }}
+          submodules: recursive
+          path: zl
+
+      - name: Billur markalaması
+        run: python3 -I billur/brand.py zl
+
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - uses: gradle/actions/setup-gradle@v5
+
+      - name: Android NDK
+        run: |
+          ndk=$(ls -d "$ANDROID_HOME"/ndk/* 2>/dev/null | sort -V | tail -1)
+          if [ -z "$ndk" ] || [ ! -f "$ndk/source.properties" ]; then
+            sdkmanager --install "ndk;27.0.12077973"
+            ndk=$(ls -d "$ANDROID_HOME"/ndk/* | sort -V | tail -1)
+          fi
+          test -f "$ndk/source.properties"
+          echo "ANDROID_NDK_HOME=$ndk" >> "$GITHUB_ENV"
+
+      - name: APK derle
+        working-directory: zl
+        env:
+          OAUTH_CLIENT_ID: ${{ secrets.OAUTH_CLIENT_ID }}
+        run: |
+          chmod +x gradlew
+          ./gradlew ZalithLauncher:assembleRelease -Darch=arm64
+
+      - name: APK'yı yayınla
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp zl/ZalithLauncher/build/outputs/apk/release/*.apk Billur.apk
+          gh release create "billur-apk-${{ github.run_number }}" Billur.apk \
+            --repo "${{ github.repository }}" \
+            --target "${{ github.sha }}" \
+            --title "Billur Launcher (Android) #${{ github.run_number }}" \
+            --notes "Resmi olmayan değiştirilmiş sürüm / Unofficial Modified Version. Zalith Launcher 2 (GPL-3.0) tabanlıdır. Kaynak: https://github.com/ZalithLauncher/ZalithLauncher2/tree/${UPSTREAM_REF} ve bu daldaki brand.py. 64 bit (arm64) telefonlar içindir."
